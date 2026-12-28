@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useIsMobile } from '@/hooks/useIsMobile'
 import {
   getReportOverview, getReportMultiplayer, getReportDailySeries, getReportCategories,
-  getReportEventsRanked, getReportEventsRated, getReportDailyChallenge, getReportCampaigns, getReportCampaignsOverview, getReportCampaignSeries, getReportInstalls, getReportPageViews,
+  getReportEventsRanked, getReportEventsRated, getReportDailyChallenge, getReportCampaigns, getReportCampaignsOverview, getReportCampaignSeries, getReportInstalls, getReportPageViews, getReportActiveWindow,
   type DailySeriesRow, type CategoryRow, type RankedEvent, type RatedEvent, type DailyChallengeRow, type CampaignReportRow, type CampaignSeriesRow, type PageViewRow,
 } from '@/lib/supabase'
 
@@ -59,6 +59,7 @@ export default function AdminReportsPage() {
   const [camps, setCamps] = useState<CampaignReportRow[]>([])
   const [rated, setRated] = useState<{ best: RatedEvent[]; worst: RatedEvent[] }>({ best: [], worst: [] })
   const [installs, setInstalls] = useState<Record<string, number>>({})
+  const [activeWindow, setActiveWindow] = useState(0)
   const [busy, setBusy] = useState(true)
 
   useEffect(() => { if (!loading && !isAdmin) navigate('/menu') }, [loading, isAdmin])
@@ -71,8 +72,8 @@ export default function AdminReportsPage() {
 
   const loadSeries = useCallback(async (d: number) => {
     setBusy(true)
-    const [s, dc, cs, pv] = await Promise.all([getReportDailySeries(d), getReportDailyChallenge(d), getReportCampaignSeries(d).catch(() => [] as CampaignSeriesRow[]), getReportPageViews(d).catch(() => [] as PageViewRow[])])
-    setSeries(s); setDaily(dc); setCampSeries(cs); setPageViews(pv); setBusy(false)
+    const [s, dc, cs, pv, aw] = await Promise.all([getReportDailySeries(d), getReportDailyChallenge(d), getReportCampaignSeries(d).catch(() => [] as CampaignSeriesRow[]), getReportPageViews(d).catch(() => [] as PageViewRow[]), getReportActiveWindow(d).catch(() => 0)])
+    setSeries(s); setDaily(dc); setCampSeries(cs); setPageViews(pv); setActiveWindow(aw); setBusy(false)
   }, [])
   useEffect(() => { loadSeries(days) }, [days, loadSeries])
 
@@ -139,7 +140,7 @@ export default function AdminReportsPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 12 }}>
 
           {/* ── HERO KPI ───────────────────────────────── */}
-          <Hero style={span(3)} label="Aktivní dnes" value={overview.active_today} accent trend={trendOf('active_users')} spark={series.map(r => r.active_users)} sparkLabels={series.map(r => r.day)} sparkColor={C_ACTIVE}/>
+          <Hero style={span(3)} label="Aktivní dnes" value={overview.active_today} sub={`za ${days} dní aktivních: ${nf(activeWindow)}`} accent trend={trendOf('active_users')} spark={series.map(r => r.active_users)} sparkLabels={series.map(r => r.day)} sparkColor={C_ACTIVE}/>
           <Hero style={span(3)} label={`Odehraná kola · ${days} dní`} value={sumRounds} trend={trendOf('rounds')} spark={series.map(r => r.rounds)} sparkLabels={series.map(r => r.day)} sparkColor={C_ROUNDS}/>
           <Hero style={span(3)} label={`Noví uživatelé · ${days} dní`} value={sum('new_users')} trend={trendOf('new_users')} spark={series.map(r => r.new_users)} sparkLabels={series.map(r => r.day)} sparkColor={C_NEW}/>
           <Hero style={span(3)} label="Dokončení kampaní" value={campOv.completions} ringPct={campCompletion} ringLabel="pokusů dokončeno"/>
