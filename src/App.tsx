@@ -40,6 +40,7 @@ const AdminPage = lazy(() => import('@/pages/Admin'))
 const AdminImportPage = lazy(() => import('@/pages/AdminImport'))
 const AdminDailyChallengePage = lazy(() => import('@/pages/AdminDailyChallenge'))
 const AdminReportsPage = lazy(() => import('@/pages/AdminReports'))
+const AdminHeatmapPage = lazy(() => import('@/pages/AdminHeatmap'))
 const AdminBulkAIPage = lazy(() => import('@/pages/AdminBulkAI'))
 const AdminCampaignsPage = lazy(() => import('@/pages/AdminCampaigns'))
 const AdminRelicsImportPage = lazy(() => import('@/pages/AdminRelicsImport'))
@@ -155,6 +156,42 @@ function PageViewTracker() {
   return null
 }
 
+// ── Logování kliků pro heatmapu v adminu ──
+// Zaznamená na co uživatel klikl (popisek interaktivního prvku + normalizovaná
+// pozice 0..1 + zařízení). Nikdy neukládá obsah inputů ani text z polí.
+function clickLabel(target: EventTarget | null): string {
+  const el = target as HTMLElement | null
+  if (!el || typeof el.closest !== 'function') return ''
+  const hit = (el.closest('button, a, [role="button"], input[type="button"], input[type="submit"], label, [data-track]') as HTMLElement | null) ?? el
+  const explicit = hit.getAttribute?.('data-track') || hit.getAttribute?.('aria-label')
+  let text = (explicit || hit.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48)
+  if (!text) text = (hit.getAttribute?.('title') || hit.tagName || '').toLowerCase().slice(0, 48)
+  return text
+}
+function ClickTracker() {
+  const { user } = useAuth()
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && (navigator as Navigator & { webdriver?: boolean }).webdriver) return
+    const onClick = (e: MouseEvent) => {
+      try {
+        const vw = window.innerWidth || 1, vh = window.innerHeight || 1
+        const route = normalizePath(window.location.pathname)
+        if (route.startsWith('/admin')) return   // nelogovat administraci
+        track('click', {
+          route,
+          device: vw < 768 ? 'mobile' : 'desktop',
+          x: Math.round((e.clientX / vw) * 1000) / 1000,
+          y: Math.round((e.clientY / vh) * 1000) / 1000,
+          label: clickLabel(e.target),
+        }, user?.id)
+      } catch { /* analytics nikdy nerozbije UI */ }
+    }
+    document.addEventListener('click', onClick, { capture: true, passive: true })
+    return () => document.removeEventListener('click', onClick, { capture: true })
+  }, [user?.id])
+  return null
+}
+
 // ── Full screen spinner ───────────────────────────────────
 function FullScreenSpinner() {
   return (
@@ -181,6 +218,7 @@ export default function App() {
           <EnvBadge/>
           <InstallTracker/>
           <PageViewTracker/>
+          <ClickTracker/>
           <GameInviteListener/>
           <Suspense fallback={<FullScreenSpinner/>}>
             <Routes>
@@ -210,6 +248,7 @@ export default function App() {
               <Route path="/admin/import" element={<RequireAdmin><AdminImportPage/></RequireAdmin>}/>
               <Route path="/admin/daily" element={<RequireAdmin><AdminDailyChallengePage/></RequireAdmin>}/>
               <Route path="/admin/reports" element={<RequireAdmin><AdminReportsPage/></RequireAdmin>}/>
+              <Route path="/admin/heatmap" element={<RequireAdmin><AdminHeatmapPage/></RequireAdmin>}/>
               <Route path="/admin/bulk-ai" element={<RequireAdmin><AdminBulkAIPage/></RequireAdmin>}/>
               <Route path="/admin/campaigns" element={<RequireAdmin><AdminCampaignsPage/></RequireAdmin>}/>
               <Route path="/admin/relics-import" element={<RequireAdmin><AdminRelicsImportPage/></RequireAdmin>}/>

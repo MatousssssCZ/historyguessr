@@ -667,6 +667,23 @@ export async function getReportActiveWindow(days: number): Promise<number> {
   return Number(data ?? 0)
 }
 
+export interface ClickRouteRow { route: string; total: number; web: number; mobile: number }
+export interface ClickHeatmap { total: number; cells: [number, number, number][]; labels: [string, number][] }
+
+/** Obrazovky, kde se klikalo (pro výběr heatmapy) + split web/mobil. */
+export async function getReportClickRoutes(days: number): Promise<ClickRouteRow[]> {
+  const { data } = await supabase.rpc('report_click_routes', { p_days: days })
+  return ((data ?? []) as Array<{ route: string; total: number; web: number; mobile: number }>)
+    .map(r => ({ route: r.route, total: Number(r.total) || 0, web: Number(r.web) || 0, mobile: Number(r.mobile) || 0 }))
+}
+
+/** Heatmapa kliků pro obrazovku + zařízení ('desktop'|'mobile'|'all'). */
+export async function getReportClickHeatmap(route: string, device: string, days: number): Promise<ClickHeatmap> {
+  const { data } = await supabase.rpc('report_click_heatmap', { p_route: route, p_device: device, p_days: days })
+  const d = (data ?? {}) as Partial<ClickHeatmap>
+  return { total: Number(d.total) || 0, cells: (d.cells ?? []) as [number, number, number][], labels: (d.labels ?? []) as [string, number][] }
+}
+
 export interface HourlyRow { hour: string; views: number; new_users: number; active: number }
 
 /** Hodinový přehled za rozsah od–do (ISO timestampy). */
