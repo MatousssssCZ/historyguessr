@@ -667,6 +667,15 @@ export async function getReportActiveWindow(days: number): Promise<number> {
   return Number(data ?? 0)
 }
 
+export interface HourlyRow { hour: string; views: number; new_users: number; active: number }
+
+/** Hodinový přehled za rozsah od–do (ISO timestampy). */
+export async function getReportHourly(fromISO: string, toISO: string): Promise<HourlyRow[]> {
+  const { data } = await supabase.rpc('report_hourly', { p_from: fromISO, p_to: toISO })
+  return ((data ?? []) as Array<{ hour: string; views: number; new_users: number; active: number }>)
+    .map(r => ({ hour: r.hour, views: Number(r.views) || 0, new_users: Number(r.new_users) || 0, active: Number(r.active) || 0 }))
+}
+
 export async function getReportDailySeries(days: number): Promise<DailySeriesRow[]> {
   const { data } = await supabase.rpc('report_daily_series', { p_days: days })
   return (data ?? []) as DailySeriesRow[]

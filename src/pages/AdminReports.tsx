@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useIsMobile } from '@/hooks/useIsMobile'
 import {
   getReportOverview, getReportMultiplayer, getReportDailySeries, getReportCategories,
-  getReportEventsRanked, getReportEventsRated, getReportDailyChallenge, getReportCampaigns, getReportCampaignsOverview, getReportCampaignSeries, getReportInstalls, getReportPageViews, getReportActiveWindow,
+  getReportEventsRanked, getReportEventsRated, getReportDailyChallenge, getReportCampaigns, getReportCampaignsOverview, getReportCampaignSeries, getReportInstalls, getReportPageViews, getReportActiveWindow, getReportHourly, type HourlyRow,
   type DailySeriesRow, type CategoryRow, type RankedEvent, type RatedEvent, type DailyChallengeRow, type CampaignReportRow, type CampaignSeriesRow, type PageViewRow,
 } from '@/lib/supabase'
 
@@ -60,6 +60,11 @@ export default function AdminReportsPage() {
   const [rated, setRated] = useState<{ best: RatedEvent[]; worst: RatedEvent[] }>({ best: [], worst: [] })
   const [installs, setInstalls] = useState<Record<string, number>>({})
   const [activeWindow, setActiveWindow] = useState(0)
+  const todayISO = new Date().toLocaleDateString('sv-SE')   // YYYY-MM-DD lokálně
+  const [hFrom, setHFrom] = useState(todayISO)
+  const [hTo, setHTo] = useState(todayISO)
+  const [hourly, setHourly] = useState<HourlyRow[]>([])
+  const [hBusy, setHBusy] = useState(false)
   const [busy, setBusy] = useState(true)
 
   useEffect(() => { if (!loading && !isAdmin) navigate('/menu') }, [loading, isAdmin])
@@ -76,6 +81,15 @@ export default function AdminReportsPage() {
     setSeries(s); setDaily(dc); setCampSeries(cs); setPageViews(pv); setActiveWindow(aw); setBusy(false)
   }, [])
   useEffect(() => { loadSeries(days) }, [days, loadSeries])
+
+  useEffect(() => {
+    let alive = true
+    setHBusy(true)
+    const fromISO = new Date(`${hFrom}T00:00:00`).toISOString()
+    const toISO = new Date(`${hTo}T23:59:59`).toISOString()
+    getReportHourly(fromISO, toISO).then(r => { if (alive) { setHourly(r); setHBusy(false) } }).catch(() => { if (alive) setHBusy(false) })
+    return () => { alive = false }
+  }, [hFrom, hTo])
 
   const topEvents = events.slice(0, 6)
   const bottomEvents = [...events].reverse().slice(0, 6)
@@ -197,6 +211,17 @@ export default function AdminReportsPage() {
           {/* ── Nejčastější stránky ───────────────────── */}
           <Panel style={span(12)} title={`Nejčastější stránky (${days} dní)`}>
             {busy ? <Spinner/> : <PageViewsList rows={pageViews}/>}
+          </Panel>
+
+          {/* ── Po hodinách (od–do) ───────────────────── */}
+          <Panel style={span(12)} title="Po hodinách" right={
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <input type="date" value={hFrom} max={hTo} onChange={e => setHFrom(e.target.value)} style={dateInput}/>
+              <span style={{ color: 'var(--ink-3)', fontSize: 12 }}>–</span>
+              <input type="date" value={hTo} min={hFrom} max={todayISO} onChange={e => setHTo(e.target.value)} style={dateInput}/>
+            </div>
+          }>
+            {hBusy ? <Spinner/> : <HourlyChart rows={hourly}/>}
           </Panel>
 
           {/* ── Události — hranost + hodnocení ────────── */}
@@ -586,4 +611,45 @@ function DailyChart({ rows }: { rows: DailyChallengeRow[] }) {
 
 function Legend({ color, label }: { color: string; label: string }) {
   return <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--ink-2)' }}><span style={{ width: 9, height: 9, borderRadius: '50%', background: color }}/>{label}</span>
+}
+
+const dateInput: CSSProperties = { border: '1px solid var(--line)', borderRadius: 8, padding: '5px 8px', fontSize: 12.5, color: 'var(--ink)', background: 'var(--surface)', fontFamily: 'var(--font-sans)' }
+
+// Hodinový sloupcový graf (zobrazení/hod), červeně neobvyklé špičky (možný bot).
+function HourlyChart({ rows }: { rows: HourlyRow[] }) {
+  if (!rows.length) return <Empty/>
+  const views = rows.map(r => r.views)
+  const max = Math.max(1, ...views)
+  const nonzero = [...views].filter(v => v > 0).sort((a, b) => a - b)
+  const median = nonzero.length ? nonzero[Math.floor(nonzero.length / 2)] : 0
+  const spikeAt = Math.max(8, median * 3)
+  const totalViews = views.reduce((a, b) => a + b, 0)
+  const totalNew = rows.reduce((a, r) => a + r.new_users, 0)
+  const peak = rows.reduce((p, r) => (r.views > p.views ? r : p), rows[0])
+  const fmt = (iso: string) => new Date(iso).toLocaleString('cs-CZ', { day: '2-digit', month: '2-digit', hour: '2-digit', hour12: false }).replace(',', '') + ':00'
+  const every = Math.max(1, Math.ceil(rows.length / 8))
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: rows.length > 60 ? 1 : 2, height: 140 }}>
+        {rows.map((r, i) => {
+          const spike = r.views > 0 && r.views >= spikeAt
+          return (
+            <div key={i} title={`${fmt(r.hour)} — ${r.views} zobrazení · ${r.new_users} nových · ${r.active} aktivních`}
+              style={{ flex: 1, minWidth: 0, height: `${(r.views / max) * 100}%`, minHeight: r.views > 0 ? 2 : 0,
+                background: spike ? 'linear-gradient(180deg,#e06b57,#c0392b)' : 'linear-gradient(180deg, var(--accent), var(--accent-deep))',
+                borderRadius: '3px 3px 0 0', opacity: 0.92 }}/>
+          )
+        })}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontFamily: 'var(--font-mono)', fontSize: 9, color: 'var(--ink-3)' }}>
+        {rows.filter((_, i) => i % every === 0).map((r, i) => <span key={i}>{new Date(r.hour).toLocaleTimeString('cs-CZ', { hour: '2-digit', hour12: false })}</span>)}
+      </div>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 12, fontSize: 11.5, color: 'var(--ink-2)' }}>
+        <span>Σ zobrazení: <b>{nf(totalViews)}</b></span>
+        <span>Σ noví: <b>{nf(totalNew)}</b></span>
+        <span>Špička: <b>{peak ? fmt(peak.hour) : '—'}</b> ({nf(peak?.views ?? 0)})</span>
+        <Legend color="#c0392b" label="neobvyklá špička (možný bot)"/>
+      </div>
+    </div>
+  )
 }
